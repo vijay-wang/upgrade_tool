@@ -11,13 +11,17 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets REQUIRED)
-find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets REQUIRED)
+find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets Network REQUIRED)
+find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets Network REQUIRED)
+
+add_subdirectory(QSsh)
 
 set(PROJECT_SOURCES
         main.cpp
         upgradetool.cpp
+        sshmanager.cpp
         upgradetool.h
+        sshmanager.h
         upgradetool.ui
 )
 
@@ -44,7 +48,9 @@ else()
     endif()
 endif()
 
-target_link_libraries(upgrade_tool PRIVATE Qt${QT_VERSION_MAJOR}::Widgets)
+include_directories(QSsh/src/libs/)
+link_directories(${CMAKE_CURRENT_SOURCE_DIR}/QSsh/src/libs/qssh/)
+target_link_libraries(upgrade_tool PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network QSsh)
 
 set_target_properties(upgrade_tool PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER my.example.com

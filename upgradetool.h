@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QSettings>
+#include "sshmanager.h"
 
 #ifdef QT_DEBUG
 #define CONFIG_PATH "/home/wang/Downloads/config.ini"
@@ -27,8 +28,19 @@ private slots:
 
     void on_setIpBtn_clicked();
 
+    void on_upgradeBtn_clicked();
+
+    void on_connectBtn_clicked();
+
+    void SshManagerAlert(const QString &errStr);
+
+    void SshManagerConnected();
+
+    void SshManagerDisconnected();
+
 private:
     Ui::UpgradeTool *ui;
     QSettings *config;
+    SshManager sshManager;
 };
 #endif // UPGRADETOOL_H
