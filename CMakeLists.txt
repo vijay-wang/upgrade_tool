@@ -15,6 +15,7 @@ find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets Network REQUIRED)
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets Network REQUIRED)
 
 add_subdirectory(QSsh)
+add_subdirectory(quazip)
 
 set(PROJECT_SOURCES
         main.cpp
@@ -48,9 +49,22 @@ else()
     endif()
 endif()
 
-include_directories(QSsh/src/libs/)
-link_directories(${CMAKE_CURRENT_SOURCE_DIR}/QSsh/src/libs/qssh/)
-target_link_libraries(upgrade_tool PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network QSsh)
+target_include_directories(upgrade_tool PRIVATE
+    QSsh/src/libs/
+    quazip/
+)
+
+target_link_directories(upgrade_tool PRIVATE
+    ${CMAKE_BINARY_DIR}/quazip/quazip/
+    ${CMAKE_BINARY_DIR}/QSsh/src/libs/qssh/
+)
+
+target_link_libraries(upgrade_tool PRIVATE
+    Qt${QT_VERSION_MAJOR}::Widgets
+    Qt${QT_VERSION_MAJOR}::Network
+    QSsh
+    quazip1-qt6
+)
 
 set_target_properties(upgrade_tool PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER my.example.com

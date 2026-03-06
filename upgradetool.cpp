@@ -1,8 +1,10 @@
 #include "upgradetool.h"
 #include "./ui_upgradetool.h"
 #include <QFileDialog>
-#include <QZipReader>
 #include <QMessageBox>
+#include <quazip/quazip.h>
+#include <quazip/quazipfile.h>
+#include <quazip/JlCompress.h>
 
 #define CONFIG_SECTION_IP "/config/ip"
 #define CONFIG_SECTION_PATH "/config/path"
@@ -47,7 +49,18 @@ void UpgradeTool::on_upgradeBtn_clicked()
 {
     QString image_path = ui->pathLineEdit->text();
 
+    QStringList extracted = JlCompress::extractDir(image_path, "./tmp/");
     sshManager.uploadFile(image_path, "/userdata/");
+    if (extracted.isEmpty()) {
+        qWarning() << "Unzip failed or zip is empty:" << image_path;
+        return;
+    }
+
+    qDebug() << "Unzip success, extracted files:";
+    for (const QString &file : extracted) {
+        qDebug() << " " << file;
+    }
+
     sshManager.executeCommand("cd / && mkdir testssh");
 }
 
