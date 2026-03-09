@@ -7,13 +7,14 @@
 #include <quazip/JlCompress.h>
 #include <QProgressBar>
 #include <QTextEdit>
+#include <QCheckBox>
 
 #define CONFIG_SECTION_IP "/config/ip"
 #define CONFIG_SECTION_PATH "/config/path"
 #define UNZIP_DEST_DIR "./.tmp"
 #define ARM_OTA_FILE "./.tmp/update.img"
 #define ARM_OTA_DEST_FILE "/userdata/update.img"
-#define ARM_OTA_CMD "/usr/bin/update ota /userdata/update.img"
+#define ARM_OTA_CMD "sleep 2 && /usr/bin/update ota /userdata/update.img &"
 #define MD5FILE "./.tmp/.md5sum"
 
 UpgradeTool::UpgradeTool(QWidget *parent)
@@ -21,6 +22,7 @@ UpgradeTool::UpgradeTool(QWidget *parent)
     , ui(new Ui::UpgradeTool)
 {
     ui->setupUi(this);
+    ui->verifyCheckBox->setCheckState(Qt::CheckState::Checked);
     ui->progressBar->setRange(0, 100);
     ui->progressBar->setValue(0);
     config = new QSettings(CONFIG_PATH, QSettings::IniFormat);
@@ -154,16 +156,18 @@ void UpgradeTool::statusMachine(UpgradeState state, QString note)
 
         emit progressChanged(70);
 
-        md5sum=readMd5sumFile(MD5FILE);
-        QString check_cmd = QString("echo %1  %2 | md5sum -c").arg(md5sum, ARM_OTA_DEST_FILE);
-        qDebug() << "check_cmd:" << check_cmd;
-        ret = sshManager.executeCommandSync(check_cmd, cmd_output);
-        if (ret == 0) {
-            qDebug() << "Verifying successfully";
-        } else {
-            qDebug() << "Verifying failed, output：" << cmd_output;
-            statusMachine(UpgradeState::FAILED, "Verifying failed");
-            return;
+        if (ui->verifyCheckBox->checkState() == Qt::CheckState::Checked) {
+            md5sum=readMd5sumFile(MD5FILE);
+            QString check_cmd = QString("echo %1  %2 | md5sum -c").arg(md5sum, ARM_OTA_DEST_FILE);
+            qDebug() << "check_cmd:" << check_cmd;
+            ret = sshManager.executeCommandSync(check_cmd, cmd_output);
+            if (ret == 0) {
+                qDebug() << "Verifying successfully";
+            } else {
+                qDebug() << "Verifying failed, output：" << cmd_output;
+                statusMachine(UpgradeState::FAILED, "Verifying failed");
+                return;
+            }
         }
 
         statusMachine(UpgradeState::REBOOTING, "Rebooting");
@@ -174,9 +178,8 @@ void UpgradeTool::statusMachine(UpgradeState state, QString note)
         QString cmd_output;
 
         emit progressChanged(95);
-        ret = sshManager.executeCommandSync("ll", cmd_output);
-        // ret = sshManager.executeCommandSync(ARM_OTA_CMD, cmd_output);
-        if (ret == true) {
+        ret = sshManager.executeCommandSync(ARM_OTA_CMD, cmd_output);
+        if (ret == 0) {
             qDebug() << "Reboot successfully";
         } else {
             qDebug() << "Reboot failed, cmd output:" << cmd_output;
@@ -189,7 +192,7 @@ void UpgradeTool::statusMachine(UpgradeState state, QString note)
     }
     case UpgradeState::COMPLETE: {
         emit progressChanged(100);
-        QMessageBox::information(this, "info", note);
+        QMessageBox::information(this, "info",  "Please do not turn off the power, it will take a few more minutes to complete the upgrade");
         break;
     }
     case UpgradeState::FAILED:
