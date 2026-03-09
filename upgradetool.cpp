@@ -8,6 +8,7 @@
 #include <QProgressBar>
 #include <QTextEdit>
 #include <QCheckBox>
+#include <QDir>
 
 #define CONFIG_SECTION_IP "/config/ip"
 #define CONFIG_SECTION_PATH "/config/path"
@@ -128,6 +129,7 @@ void UpgradeTool::statusMachine(UpgradeState state, QString note)
         QString cmd_output;
 
         emit progressChanged(35);
+
         success = sshManager.uploadFileSync(ARM_OTA_FILE, ARM_OTA_DEST_FILE);
         if (success) {
             qDebug("Upload :%s successfully", ARM_OTA_FILE);
@@ -191,12 +193,14 @@ void UpgradeTool::statusMachine(UpgradeState state, QString note)
         break;
     }
     case UpgradeState::COMPLETE: {
+        deleteDirectory(UNZIP_DEST_DIR);
         emit progressChanged(100);
         QMessageBox::information(this, "info",  "Please do not turn off the power, it will take a few more minutes to complete the upgrade");
         break;
     }
     case UpgradeState::FAILED:
     default: {
+        deleteDirectory(UNZIP_DEST_DIR);
         QMessageBox::critical(this, "error", note);
         break;
     }
@@ -225,4 +229,14 @@ QString UpgradeTool::readMd5sumFile(const QString &filePath)
     file.close();
 
     return md5;
+}
+
+bool UpgradeTool::deleteDirectory(const QString &path)
+{
+    QDir dir(path);
+    if (!dir.exists()) {
+        return false;
+    }
+
+    return dir.removeRecursively();
 }

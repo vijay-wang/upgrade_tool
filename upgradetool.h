@@ -64,5 +64,7 @@ private:
     void statusMachine(UpgradeState state, QString note);
 
     QString readMd5sumFile(const QString &filePath);
+
+    bool deleteDirectory(const QString &path);
 };
 #endif // UPGRADETOOL_H
