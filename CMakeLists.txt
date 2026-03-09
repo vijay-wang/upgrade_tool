@@ -63,7 +63,7 @@ target_link_libraries(upgrade_tool PRIVATE
     Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::Network
     QSsh
-    quazip1-qt6
+    quazip1-qt6d
 )
 
 set_target_properties(upgrade_tool PROPERTIES

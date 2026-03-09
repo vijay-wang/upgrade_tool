@@ -15,6 +15,17 @@ QT_BEGIN_NAMESPACE
 namespace Ui { class UpgradeTool; }
 QT_END_NAMESPACE
 
+enum class UpgradeState
+{
+    STARTING,
+    UNCOMPRESS,
+    UPLOADING,
+    VERIFYING,
+    REBOOTING,
+    COMPLETE,
+    FAILED
+};
+
 class UpgradeTool : public QWidget
 {
     Q_OBJECT
@@ -38,9 +49,20 @@ private slots:
 
     void SshManagerDisconnected();
 
+    void setProgress(int progress);
+
+    void changeStatus(QString state);
+
+signals:
+    void statusChanged(QString state);
+    void progressChanged(int progress);
+
 private:
     Ui::UpgradeTool *ui;
     QSettings *config;
     SshManager sshManager;
+    void statusMachine(UpgradeState state, QString note);
+
+    QString readMd5sumFile(const QString &filePath);
 };
 #endif // UPGRADETOOL_H

@@ -5,15 +5,24 @@
 #include <quazip/quazip.h>
 #include <quazip/quazipfile.h>
 #include <quazip/JlCompress.h>
+#include <QProgressBar>
+#include <QTextEdit>
 
 #define CONFIG_SECTION_IP "/config/ip"
 #define CONFIG_SECTION_PATH "/config/path"
+#define UNZIP_DEST_DIR "./.tmp"
+#define ARM_OTA_FILE "./.tmp/update.img"
+#define ARM_OTA_DEST_FILE "/userdata/update.img"
+#define ARM_OTA_CMD "/usr/bin/update ota /userdata/update.img"
+#define MD5FILE "./.tmp/.md5sum"
 
 UpgradeTool::UpgradeTool(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::UpgradeTool)
 {
     ui->setupUi(this);
+    ui->progressBar->setRange(0, 100);
+    ui->progressBar->setValue(0);
     config = new QSettings(CONFIG_PATH, QSettings::IniFormat);
     QString ip = config->value(CONFIG_SECTION_IP).toString();
     QString path = config->value(CONFIG_SECTION_PATH).toString();
@@ -22,6 +31,8 @@ UpgradeTool::UpgradeTool(QWidget *parent)
     connect(&sshManager, &SshManager::errorOccurred, this, &UpgradeTool::SshManagerAlert);
     connect(&sshManager, &SshManager::connected, this, &UpgradeTool::SshManagerConnected);
     connect(&sshManager, &SshManager::disconnected, this, &UpgradeTool::SshManagerDisconnected);
+    connect(this, &UpgradeTool::progressChanged, this, &UpgradeTool::setProgress);
+    connect(this, &UpgradeTool::statusChanged, this, &UpgradeTool::changeStatus);
 }
 
 UpgradeTool::~UpgradeTool()
@@ -47,21 +58,12 @@ void UpgradeTool::on_setIpBtn_clicked()
 
 void UpgradeTool::on_upgradeBtn_clicked()
 {
-    QString image_path = ui->pathLineEdit->text();
-
-    QStringList extracted = JlCompress::extractDir(image_path, "./tmp/");
-    sshManager.uploadFile(image_path, "/userdata/");
-    if (extracted.isEmpty()) {
-        qWarning() << "Unzip failed or zip is empty:" << image_path;
+    if (sshManager.isConnected() == 0) {
+        QMessageBox::warning(nullptr, "Warning", "Device is not connected");
         return;
     }
 
-    qDebug() << "Unzip success, extracted files:";
-    for (const QString &file : extracted) {
-        qDebug() << " " << file;
-    }
-
-    sshManager.executeCommand("cd / && mkdir testssh");
+    statusMachine(UpgradeState::STARTING, "Starting");
 }
 
 void UpgradeTool::on_connectBtn_clicked()
@@ -88,4 +90,136 @@ void UpgradeTool::SshManagerDisconnected()
 {
     ui->connectBtn->setStyleSheet("background-color: white; color: black;");
     ui->connectBtn->setText("Connect");
+}
+
+void UpgradeTool::statusMachine(UpgradeState state, QString note)
+{
+    emit statusChanged(note);
+
+    switch(state) {
+    case UpgradeState::STARTING: {
+        emit progressChanged(0);
+        statusMachine(UpgradeState::UNCOMPRESS, "Uncompressing");
+        break;
+    }
+    case UpgradeState::UNCOMPRESS: {
+        emit progressChanged(5);
+        QString image_path = ui->pathLineEdit->text();
+        QStringList extracted = JlCompress::extractDir(image_path, "./.tmp/");
+        if (extracted.isEmpty()) {
+            qWarning() << "Unzip failed or zip is empty:" << image_path;
+            statusMachine(UpgradeState::FAILED, "Uncompress failed");
+            return;
+        }
+
+        qDebug() << "Unzip success, extracted files:";
+        for (const QString &file : extracted) {
+            qDebug() << " " << file;
+        }
+
+        statusMachine(UpgradeState::UPLOADING, "Uploading");
+        break;
+    }
+    case UpgradeState::UPLOADING: {
+        bool success;
+        int ret = -1;
+        QString cmd_output;
+
+        emit progressChanged(35);
+        success = sshManager.uploadFileSync(ARM_OTA_FILE, ARM_OTA_DEST_FILE);
+        if (success) {
+            qDebug("Upload :%s successfully", ARM_OTA_FILE);
+        } else {
+            qDebug("Upload :%s failed", ARM_OTA_FILE);
+            statusMachine(UpgradeState::FAILED, "Upload firmware of ARM failed");
+            return;
+        }
+
+        ret = sshManager.executeCommandSync("sync", cmd_output);
+        if (ret == 0) {
+            qDebug() << "Sync successfully";
+        } else {
+            qDebug() << "Sync failed";
+            statusMachine(UpgradeState::FAILED, "Sync file failed");
+            return;
+        }
+
+        statusMachine(UpgradeState::VERIFYING, "Verifying");
+        break;
+    }
+    case UpgradeState::VERIFYING: {
+        int ret;
+        QString cmd_output;
+        QString md5sum;
+
+        emit progressChanged(70);
+
+        md5sum=readMd5sumFile(MD5FILE);
+        QString check_cmd = QString("echo %1  %2 | md5sum -c").arg(md5sum, ARM_OTA_DEST_FILE);
+        qDebug() << "check_cmd:" << check_cmd;
+        ret = sshManager.executeCommandSync(check_cmd, cmd_output);
+        if (ret == 0) {
+            qDebug() << "Verifying successfully";
+        } else {
+            qDebug() << "Verifying failed, output：" << cmd_output;
+            statusMachine(UpgradeState::FAILED, "Verifying failed");
+            return;
+        }
+
+        statusMachine(UpgradeState::REBOOTING, "Rebooting");
+        break;
+    }
+    case UpgradeState::REBOOTING: {
+        int ret;
+        QString cmd_output;
+
+        emit progressChanged(95);
+        ret = sshManager.executeCommandSync("ll", cmd_output);
+        // ret = sshManager.executeCommandSync(ARM_OTA_CMD, cmd_output);
+        if (ret == true) {
+            qDebug() << "Reboot successfully";
+        } else {
+            qDebug() << "Reboot failed, cmd output:" << cmd_output;
+            statusMachine(UpgradeState::FAILED, "Reboot failed");
+            return;
+        }
+
+        statusMachine(UpgradeState::COMPLETE, "Complete");
+        break;
+    }
+    case UpgradeState::COMPLETE: {
+        emit progressChanged(100);
+        QMessageBox::information(this, "info", note);
+        break;
+    }
+    case UpgradeState::FAILED:
+    default: {
+        QMessageBox::critical(this, "error", note);
+        break;
+    }
+    }
+}
+
+void UpgradeTool::setProgress(int progress)
+{
+    ui->progressBar->setValue(progress);
+}
+
+void UpgradeTool::changeStatus(QString state)
+{
+    ui->progressBar->setFormat(state + "        %p%");
+}
+
+QString UpgradeTool::readMd5sumFile(const QString &filePath)
+{
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        qWarning() << "Cannot open file:" << filePath;
+        return QString();
+    }
+
+    QString md5 = QString::fromUtf8(file.readLine()).trimmed();
+    file.close();
+
+    return md5;
 }

@@ -17,6 +17,9 @@ public:
     void executeCommand(const QString &command);
     void uploadFile(const QString &localPath, const QString &remotePath);
     void downloadFile(const QString &remotePath, const QString &localPath);
+    int executeCommandSync(const QString &command, QString &output);
+    bool uploadFileSync(const QString &localPath, const QString &remotePath);
+    bool downloadFileSync(const QString &remotePath, const QString &localPath);
     void disconnectFromHost();
     int isConnected() { return connectStatus; };
 

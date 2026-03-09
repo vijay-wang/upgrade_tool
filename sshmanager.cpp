@@ -1,6 +1,7 @@
 #include "sshmanager.h"
 #include <QDebug>
 #include <QFile>
+#include <QEventLoop>
 
 SshManager::SshManager(QObject *parent) : QObject(parent) {}
 
@@ -81,10 +82,10 @@ void SshManager::uploadFile(const QString &localPath, const QString &remotePath)
                 [this, sftp, jobId](QSsh::SftpJobId id, QSsh::SftpError error, const QString &errorString) {
             if (id != jobId) return;
             if (error == QSsh::SftpError::NoError) {
-                emit downloadFinished(true);
+                emit uploadFinished(true);
             } else {
-                qWarning() << "Download error:" << errorString;
-                emit downloadFinished(false);
+                qWarning() << "Upload error:" << errorString;
+                emit uploadFinished(false);
             }
         });
     });
@@ -111,10 +112,10 @@ void SshManager::downloadFile(const QString &remotePath, const QString &localPat
                 [this, sftp, jobId](QSsh::SftpJobId id, QSsh::SftpError error, const QString &errorString) {
             if (id != jobId) return;
             if (error == QSsh::SftpError::NoError) {
-                emit uploadFinished(true);
+                emit downloadFinished(true);
             } else {
-                qWarning() << "Upload error:" << errorString;
-                emit uploadFinished(false);
+                qWarning() << "Download error:" << errorString;
+                emit downloadFinished(false);
             }
         });
     });
@@ -126,6 +127,101 @@ void SshManager::downloadFile(const QString &remotePath, const QString &localPat
     });
 
     sftp->initialize();
+}
+
+int SshManager::executeCommandSync(const QString &command, QString &output)
+{
+    QEventLoop loop;
+    int exitCode = -1;
+
+    auto *runner = new QSsh::SshRemoteProcessRunner(this);
+
+    connect(runner, &QSsh::SshRemoteProcessRunner::processClosed,
+            this, [&](int code) {
+        output = QString::fromUtf8(runner->readAllStandardOutput());
+        exitCode = runner->processExitCode();
+        loop.quit();
+    });
+
+    connect(runner, &QSsh::SshRemoteProcessRunner::connectionError,
+            this, [&]() {
+        output = runner->lastConnectionErrorString();
+        exitCode = -1;
+        loop.quit();
+    });
+
+    runner->run(command.toUtf8(), sshConnParams);
+    loop.exec();
+
+    runner->deleteLater();
+    qDebug("exit code:%d", exitCode);
+    return exitCode;  // 返回 exitCode，调用方自己判断
+}
+
+bool SshManager::uploadFileSync(const QString &localPath, const QString &remotePath)
+{
+    QEventLoop loop;
+    bool success = false;
+
+    auto sftp = m_connection->createSftpChannel();
+
+    connect(sftp.data(), &QSsh::SftpChannel::finished, this,
+            [&](QSsh::SftpJobId job, const QSsh::SftpError errorType, const QString &error) {
+        Q_UNUSED(job)
+        success = (errorType == QSsh::SftpError::NoError);
+        if (!success)
+            qWarning() << "Upload error:" << error;
+        loop.quit();
+    });
+
+    connect(sftp.data(), &QSsh::SftpChannel::channelError, this,
+            [&](const QString &reason) {
+        qWarning() << "SFTP channel error:" << reason;
+        success = false;
+        loop.quit();
+    });
+
+    connect(sftp.data(), &QSsh::SftpChannel::initialized, this, [&]() {
+        sftp->uploadFile(localPath, remotePath, QSsh::SftpOverwriteExisting);
+    });
+
+    sftp->initialize();
+    loop.exec();
+
+    return success;
+}
+
+bool SshManager::downloadFileSync(const QString &remotePath, const QString &localPath)
+{
+    QEventLoop loop;
+    bool success = false;
+
+    auto sftp = m_connection->createSftpChannel();
+
+    connect(sftp.data(), &QSsh::SftpChannel::finished, this,
+            [&](QSsh::SftpJobId job, const QSsh::SftpError errorType, const QString &error) {
+        Q_UNUSED(job)
+        success = (errorType == QSsh::SftpError::NoError);
+        if (!success)
+            qWarning() << "Download error:" << error;
+        loop.quit();
+    });
+
+    connect(sftp.data(), &QSsh::SftpChannel::channelError, this,
+            [&](const QString &reason) {
+        qWarning() << "SFTP channel error:" << reason;
+        success = false;
+        loop.quit();
+    });
+
+    connect(sftp.data(), &QSsh::SftpChannel::initialized, this, [&]() {
+        sftp->downloadFile(remotePath, localPath, QSsh::SftpOverwriteExisting);
+    });
+
+    sftp->initialize();
+    loop.exec();
+
+    return success;
 }
 
 void SshManager::disconnectFromHost()
